@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>치이카와 다마고치</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #fff0f3;
+            font-family: 'Gaegu', cursive;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+        #tamagotchi-case {
+            width: 320px;
+            height: 420px;
+            background: linear-gradient(135deg, #ffdae0 0%, #ffb6c1 100%);
+            border-radius: 120px 120px 100px 100px;
+            box-shadow: 
+                inset -10px -10px 20px rgba(0,0,0,0.1),
+                0 20px 40px rgba(255, 150, 170, 0.4);
+            border: 8px solid #fff;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 40px;
+        }
+        #screen-border {
+            width: 240px;
+            height: 200px;
+            background-color: #fef9c3;
+            border: 12px solid #ff8fa3;
+            border-radius: 30px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            position: relative;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.1);
+        }
+        #main-canvas {
+            background-color: #fff;
+            image-rendering: pixelated;
+        }
+        .stat-bar {
+            height: 8px;
+            background: #eee;
+            border-radius: 4px;
+            overflow: hidden;
+            width: 100%;
+        }
+        .stat-fill {
+            height: 100%;
+            background: #ff8fa3;
+            transition: width 0.3s;
+        }
+        .btn-round {
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: white;
+            box-shadow: 0 4px 0 #e07a8b;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        .btn-round:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #e07a8b;
+        }
+        .dark-mode {
+            filter: brightness(0.3);
+        }
+        #notification {
+            pointer-events: none;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body>
+
+<div id="tamagotchi-case">
+    <div class="absolute top-8 left-1/2 -translate-x-1/2 text-pink-600 font-bold tracking-widest text-lg">CHIIKAWA</div>
+    
+    <div id="screen-border">
+        <canvas id="main-canvas" width="220" height="180"></canvas>
+        <div id="lights-off" class="absolute inset-0 bg-indigo-950 opacity-0 pointer-events-none transition-opacity duration-1000"></div>
+        <div id="notification" class="absolute top-2 left-0 right-0 text-center text-sm font-bold text-pink-500 opacity-0"></div>
+    </div>
+
+    <!-- Stats Panel -->
+    <div class="w-full px-12 mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs font-bold text-pink-700">
+        <div>배고픔 <div class="stat-bar"><div id="bar-hunger" class="stat-fill"></div></div></div>
+        <div>행복도 <div class="stat-bar"><div id="bar-happy" class="stat-fill"></div></div></div>
+        <div>청결도 <div class="stat-bar"><div id="bar-hygiene" class="stat-fill"></div></div></div>
+        <div>에너지 <div class="stat-bar"><div id="bar-energy" class="stat-fill"></div></div></div>
+    </div>
+
+    <!-- Control Buttons -->
+    <div class="flex gap-6 mt-8">
+        <div class="flex flex-col items-center">
+            <button id="btn-food" class="btn-round" title="먹기"><span class="text-xl">🍚</span></button>
+            <span class="text-[10px] mt-1 font-bold text-white">FOOD</span>
+        </div>
+        <div class="flex flex-col items-center">
+            <button id="btn-play" class="btn-round" title="놀기"><span class="text-xl">🎾</span></button>
+            <span class="text-[10px] mt-1 font-bold text-white">PLAY</span>
+        </div>
+        <div class="flex flex-col items-center">
+            <button id="btn-clean" class="btn-round" title="청소"><span class="text-xl">✨</span></button>
+            <span class="text-[10px] mt-1 font-bold text-white">CLEAN</span>
+        </div>
+        <div class="flex flex-col items-center">
+            <button id="btn-sleep" class="btn-round" title="잠자기"><span class="text-xl">🌙</span></button>
+            <span class="text-[10px] mt-1 font-bold text-white">SLEEP</span>
+        </div>
+    </div>
+
+    <div class="mt-4 text-white/50 text-[10px] font-bold">© 2024 CHIIKAWA FAN MADE</div>
+</div>
+
+<script>
+const canvas = document.getElementById('main-canvas');
+const ctx = canvas.getContext('2d');
+const notifyEl = document.getElementById('notification');
+
+let state = {
+    hunger: 80,
+    happy: 80,
+    hygiene: 100,
+    energy: 100,
+    poopCount: 0,
+    isSleeping: false,
+    lastTick: Date.now(),
+    expression: 'idle' // idle, eat, play, sad, sleep, poop
+};
+
+// Load Saved Game
+const saved = localStorage.getItem('chiikawa_tamagotchi_save');
+if (saved) {
+    state = { ...state, ...JSON.parse(saved) };
+}
+
+function drawChiikawa(x, y, scale, expression) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Bounce animation if idle
+    if (expression === 'idle') {
+        ctx.translate(0, Math.sin(Date.now() / 300) * 2);
+    }
+
+    // Body
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 35, 30, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "white";
+    ctx.fill();
+    ctx.strokeStyle = "#ffdae0";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Ears
+    ctx.beginPath();
+    ctx.arc(-22, -18, 10, 0, Math.PI * 2);
+    ctx.arc(22, -18, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eyes
+    ctx.fillStyle = "#333";
+    if (expression === 'sleep') {
+        // Closed eyes
+        ctx.beginPath(); ctx.moveTo(-15, -2); ctx.lineTo(-5, -2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(5, -2); ctx.lineTo(15, -2); ctx.stroke();
+    } else if (expression === 'sad') {
+        // Crying eyes
+        ctx.beginPath(); ctx.arc(-10, 0, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(10, 0, 3, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#bbdefb";
+        ctx.beginPath(); ctx.arc(-10, 8, 4, 0, Math.PI*2); ctx.fill();
+    } else if (expression === 'eat') {
+        // Happy squint
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(-10, 2, 5, Math.PI, 0); ctx.stroke();
+        ctx.beginPath(); ctx.arc(10, 2, 5, Math.PI, 0); ctx.stroke();
+    } else {
+        // Normal eyes
+        ctx.beginPath(); ctx.arc(-10, 0, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(10, 0, 3, 0, Math.PI*2); ctx.fill();
+    }
+
+    // Cheeks
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = "#ffb6c1";
+    ctx.beginPath(); ctx.ellipse(-18, 8, 7, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(18, 8, 7, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1.0;
+
+    // Mouth
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (expression === 'eat') {
+        ctx.arc(0, 10, 5, 0, Math.PI); // Open mouth
+    } else if (expression === 'sad') {
+        ctx.moveTo(-4, 15); ctx.quadraticCurveTo(0, 10, 4, 15); // Frown
+    } else {
+        ctx.moveTo(-3, 12); ctx.lineTo(0, 15); ctx.lineTo(3, 12); // Tiny mouth
+    }
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawPoop(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#d7ccc8";
+    ctx.beginPath();
+    ctx.moveTo(-10, 10);
+    ctx.bezierCurveTo(-15, 10, -15, 0, 0, 0);
+    ctx.bezierCurveTo(15, 0, 15, 10, 10, 10);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -5, 6, 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+}
+
+function updateStats() {
+    const now = Date.now();
+    const diff = (now - state.lastTick) / 1000;
+    
+    if (!state.isSleeping) {
+        state.hunger = Math.max(0, state.hunger - 0.2 * diff);
+        state.energy = Math.max(0, state.energy - 0.15 * diff);
+        state.hygiene = Math.max(0, state.hygiene - 0.1 * diff);
+        state.happy = Math.max(0, state.happy - 0.1 * diff);
+
+        // Random poop chance
+        if (Math.random() < 0.0005 && state.poopCount < 3) {
+            state.poopCount++;
+            showNotify("치이카와가 응가를 했어요! 💩");
+        }
+    } else {
+        state.energy = Math.min(100, state.energy + 1.0 * diff);
+        state.hunger = Math.max(0, state.hunger - 0.05 * diff);
+        if (state.energy >= 100) {
+            toggleSleep();
+            showNotify("치이카와가 푹 잤어요! ☀️");
+        }
+    }
+
+    // Expression management
+    if (state.isSleeping) state.expression = 'sleep';
+    else if (state.hunger < 20 || state.happy < 20 || state.poopCount > 0) state.expression = 'sad';
+    else state.expression = 'idle';
+
+    state.lastTick = now;
+
+    // Update UI Bars
+    document.getElementById('bar-hunger').style.width = state.hunger + '%';
+    document.getElementById('bar-happy').style.width = state.happy + '%';
+    document.getElementById('bar-hygiene').style.width = state.hygiene + '%';
+    document.getElementById('bar-energy').style.width = state.energy + '%';
+
+    // Save Game
+    localStorage.setItem('chiikawa_tamagotchi_save', JSON.stringify(state));
+}
+
+function showNotify(text) {
+    notifyEl.innerText = text;
+    notifyEl.style.opacity = '1';
+    setTimeout(() => notifyEl.style.opacity = '0', 3000);
+}
+
+function feed() {
+    if (state.isSleeping) return;
+    if (state.hunger >= 100) { showNotify("배가 불러요! 🍙"); return; }
+    state.hunger = Math.min(100, state.hunger + 25);
+    state.happy = Math.min(100, state.happy + 5);
+    state.expression = 'eat';
+    showNotify("라멘 후루룩! 🍜");
+    setTimeout(() => state.expression = 'idle', 2000);
+}
+
+function play() {
+    if (state.isSleeping) return;
+    if (state.energy < 10) { showNotify("피곤해서 못 놀아요.. 💤"); return; }
+    state.happy = Math.min(100, state.happy + 30);
+    state.energy = Math.max(0, state.energy - 15);
+    state.expression = 'eat'; // Using happy face
+    showNotify("우사기랑 놀았어요! 🎾");
+    setTimeout(() => state.expression = 'idle', 2000);
+}
+
+function clean() {
+    if (state.isSleeping) return;
+    if (state.poopCount === 0) { showNotify("이미 깨끗해요! ✨"); return; }
+    state.poopCount = 0;
+    state.hygiene = 100;
+    showNotify("반짝반짝해졌어요! ✨");
+}
+
+function toggleSleep() {
+    state.isSleeping = !state.isSleeping;
+    document.getElementById('lights-off').style.opacity = state.isSleeping ? '0.7' : '0';
+    if (state.isSleeping) showNotify("쿨쿨... 💤");
+}
+
+function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    updateStats();
+
+    // Draw Poops
+    for (let i = 0; i < state.poopCount; i++) {
+        drawPoop(40 + (i * 30), 140);
+    }
+
+    // Draw Main Character
+    drawChiikawa(canvas.width / 2, canvas.height / 2 + 10, 1.5, state.expression);
+
+    requestAnimationFrame(gameLoop);
+}
+
+// Event Listeners
+document.getElementById('btn-food').addEventListener('click', feed);
+document.getElementById('btn-play').addEventListener('click', play);
+document.getElementById('btn-clean').addEventListener('click', clean);
+document.getElementById('btn-sleep').addEventListener('click', toggleSleep);
+
+window.onload = () => {
+    gameLoop();
+    showNotify("치이카와가 당신을 기다렸어요! 💖");
+};
+
+</script>
+</body>
+</html>
